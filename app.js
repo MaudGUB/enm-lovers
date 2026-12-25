@@ -1,6 +1,7 @@
 import { CONFIG } from "./config.js";
 import { parseListe, totalPostes, CATEGORIES } from "./parser.js";
-import { meilleursCouples, evaluer, garantie, restant } from "./engine.js";
+import { meilleursCouples, restant } from "./engine.js";
+import { creerCarte } from "./carte.js";
 
 /* ---------- Utilitaires ---------- */
 const h = (tag, attrs, ...kids) => {
@@ -26,7 +27,7 @@ const S = {
   voeux: Object.fromEntries(P.map((p) => [p.id, { ids: [], elig: p.eligibleDefaut.slice() }])),
   live: { rangs: {}, courant: 1, mode: "somme", pris: {} },
 };
-const ui = { tab: "liste", slot: P[0].id, moi: null, user: null, sync: "", filtres: {}, import: null, voirTous: false, rech: "", caSel: "" };
+const ui = { tab: "voeux", slot: P[0].id, moi: null, user: null, sync: "", filtres: {}, import: null, voirTous: false, rech: "", caSel: "", cat: "", voeuxSeuls: false, sites: new Set(), carte: null, cadre: null };
 let adapter = null;
 
 /* ---------- Adaptateur local (sans Firebase) ---------- */
@@ -107,15 +108,17 @@ function render() {
   const memo = actif && actif.id ? { id: actif.id, s: actif.selectionStart, e: actif.selectionEnd } : null;
   $app.textContent = "";
   if (adapter && adapter.mode === "firebase" && !ui.user) { $app.append(vueConnexion()); return; }
-  const tabs = [["liste", "1 · Liste des postes"], ["voeux", "2 · Vœux & classement"], ["direct", "3 · Appel en direct"]];
+  const tab = S.postes.length ? ui.tab : "liste"; // sans liste, on tombe sur l'import ; sinon sur les vœux
+  const tabs = [["voeux", "1 · Vœux & classement"], ["direct", "2 · Appel en direct"]];
   $app.append(
     h("header", { class: "top" },
       h("div", { class: "brand" }, h("small", {}, "Affectations ENM"), "Postes à deux"),
-      h("nav", { class: "tabs" }, tabs.map(([k, l]) => h("button", { "aria-selected": String(ui.tab === k), onclick: () => { ui.tab = k; render(); window.scrollTo(0, 0); } }, l))),
+      h("nav", { class: "tabs" }, tabs.map(([k, l]) => h("button", { "aria-selected": String(tab === k), onclick: () => { ui.tab = k; render(); window.scrollTo(0, 0); } }, l))),
       h("div", { class: "who" },
+        h("button", { class: "discret" + (tab === "liste" ? " on" : ""), title: "Importer ou remplacer la liste des postes (une seule fois)", onclick: () => { ui.tab = "liste"; render(); } }, "⚙ Liste des postes"),
         adapter.mode === "local" ? h("span", { class: "tag warn" }, "Mode local : non synchronisé") : [h("span", {}, ui.user.email.split("@")[0]), h("span", { class: "muted" }, ui.sync), h("button", { class: "small", onclick: () => adapter.deconnexion() }, "Déconnexion")],
       )),
-    h("main", {}, barreRangs(), ui.tab === "liste" ? vueListe() : ui.tab === "voeux" ? vueVoeux() : vueDirect()),
+    h("main", {}, barreRangs(), tab === "liste" ? vueListe() : tab === "voeux" ? vueVoeux() : vueDirect()),
   );
   if (memo) { const el = document.getElementById(memo.id); if (el) { el.focus(); try { el.setSelectionRange(memo.s, memo.e); } catch {} } }
 }
@@ -205,7 +208,7 @@ async function texteDuPdf(file) {
 function vueVoeux() {
   if (!S.postes.length) return h("div", { class: "banner warn" }, "Chargez d'abord la liste des postes (onglet 1).");
   const slot = ui.slot;
-  const f = (ui.filtres[slot] ||= { q: "", ca: "", cat: "elig", cache: true });
+  const f = (ui.filtres[slot] ||= { q: "", ca: "", cat: "elig", cache: true, mode: "liste" });
   const v = S.voeux[slot];
   const idsOk = idsValides(slot);
   const classes = new Set(idsOk);
@@ -219,14 +222,56 @@ function vueVoeux() {
   const catalogue = S.postes.filter((p) => (f.cat === "elig" ? v.elig.includes(p.cat) : f.cat === "tous" ? true : p.cat === f.cat) && (!f.ca || p.ca === f.ca) && (!f.cache || !classes.has(p.id)) && (!q || (p.ca + " " + p.lieu + " " + p.fonction).toLowerCase().includes(q)))
     .sort((a, b) => a.ca.localeCompare(b.ca, "fr") || a.lieu.localeCompare(b.lieu, "fr"));
   const ajouter = (liste) => { v.ids = [...idsOk, ...liste.filter((p) => !classes.has(p.id)).map((p) => p.id)]; saveVoeux(slot); render(); };
-  const colCat = h("div", { class: "card" }, h("h3", {}, `Catalogue (${catalogue.length})`),
-    h("div", { class: "row" },
-      h("input", { id: "rech-" + slot, placeholder: "Rechercher (ville, fonction…)", value: f.q, oninput: (e) => { f.q = e.target.value; render(); } }),
-      h("select", { onchange: (e) => { f.ca = e.target.value; render(); } }, h("option", { value: "" }, "Toutes les cours d'appel"), cas.map((c) => h("option", { value: c, selected: f.ca === c }, c))),
-      h("select", { onchange: (e) => { f.cat = e.target.value; render(); } }, h("option", { value: "elig", selected: f.cat === "elig" }, "Postes visés"), h("option", { value: "tous", selected: f.cat === "tous" }, "Tous les postes"), Object.entries(CATEGORIES).map(([k, l]) => h("option", { value: k, selected: f.cat === k }, l))),
-      h("label", {}, h("input", { type: "checkbox", checked: f.cache, onchange: (e) => { f.cache = e.target.checked; render(); } }), " masquer les déjà classés")),
+  const mk = (p) => (p.siege ? p.ca : p.lieu); // clé d'une juridiction sur la carte (siège de la cour = ville de la cour)
+  const bascule = h("div", { class: "seg" }, [["liste", "Liste"], ["carte", "Carte"]].map(([k, l]) => h("button", { class: f.mode === k ? "on" : "", onclick: () => { f.mode = k; render(); } }, l)));
+  const filtres = h("div", { class: "row" },
+    h("input", { id: "rech-" + slot, placeholder: "Rechercher (ville, fonction…)", value: f.q, oninput: (e) => { f.q = e.target.value; render(); } }),
+    h("select", { onchange: (e) => { f.ca = e.target.value; render(); } }, h("option", { value: "" }, "Toutes les cours d'appel"), cas.map((c) => h("option", { value: c, selected: f.ca === c }, c))),
+    h("select", { onchange: (e) => { f.cat = e.target.value; render(); } }, h("option", { value: "elig", selected: f.cat === "elig" }, "Postes visés"), h("option", { value: "tous", selected: f.cat === "tous" }, "Tous les postes"), Object.entries(CATEGORIES).map(([k, l]) => h("option", { value: k, selected: f.cat === k }, l))),
+    h("label", {}, h("input", { type: "checkbox", checked: f.cache, onchange: (e) => { f.cache = e.target.checked; render(); } }), " masquer les déjà classés"));
+  const tagIdent = (p) => p.qte > 1 && h("span", { class: "tag warn", title: "Postes identiques : le vœu reste valable tant qu'il en reste au moins un" }, "×" + p.qte + " identiques");
+  const colListe = h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, `Catalogue (${catalogue.length})`), bascule), filtres,
     h("div", { class: "row", style: "margin:8px 0" }, h("button", { class: "corail", disabled: !modifiable || !catalogue.length, onclick: () => ajouter(catalogue) }, `Ajouter les ${catalogue.length} résultats au classement`)),
-    h("ul", { class: "list" }, catalogue.map((p) => h("li", {}, h("button", { class: "small", disabled: !modifiable || classes.has(p.id), onclick: () => ajouter([p]) }, "+"), h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, p.qte > 1 ? ` (×${p.qte})` : "")))));
+    h("ul", { class: "list" }, catalogue.map((p) => h("li", {}, h("button", { class: "small", disabled: !modifiable || classes.has(p.id), onclick: () => ajouter([p]) }, "+"), h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, tagIdent(p))))));
+
+  // ----- Mode carte : on clique des villes, on ajoute leurs postes au classement -----
+  const colCarte = () => {
+    const sitesMap = new Map();
+    for (const p of S.postes) { const k = mk(p); if (!sitesMap.has(k)) sitesMap.set(k, { key: k, ca: p.ca, postes: [] }); sitesMap.get(k).postes.push(p); }
+    const actifs = new Set(catalogue.map(mk));
+    const sA = new Set(idsValides(A)), sB = new Set(idsValides(B));
+    const sites = [...sitesMap.values()].map((s) => {
+      const a = s.postes.some((p) => sA.has(p.id)), b = s.postes.some((p) => sB.has(p.id)), sel = ui.sites.has(s.key);
+      const total = s.postes.reduce((t, p) => t + p.qte, 0);
+      return { key: s.key, label: `${s.key} · ${total} poste(s)`, style: { radius: 5 + Math.min(11, 2 * Math.sqrt(total)), color: sel ? "#002060" : "#ffffff", weight: sel ? 4 : 1.5, fillColor: a && b ? "#F5926A" : a ? "#8d66d0" : b ? "#F2A8BC" : "#aab4c8", fillOpacity: actifs.has(s.key) ? 0.9 : 0.18 } };
+    });
+    if (!ui.carte) { const el = h("div", { class: "carte" }); ui.carte = { el, ctl: creerCarte(el, (key) => { if (ui.sites.has(key)) ui.sites.delete(key); else ui.sites.add(key); render(); }) }; }
+    const cadrer = ui.cadre !== f.ca ? (f.ca ? sites.filter((s) => sitesMap.get(s.key).ca === f.ca).map((s) => s.key) : "metropole") : null;
+    ui.cadre = f.ca;
+    const om = h("div", { class: "row" });
+    ui.carte.ctl.maj(sites, cadrer).then(({ outremer }) => {
+      if (outremer.length) om.append(h("span", { class: "muted" }, "Outre-mer :"), ...outremer.map((s) => h("button", { class: "chip" + (ui.sites.has(s.key) ? " on" : ""), onclick: () => { if (ui.sites.has(s.key)) ui.sites.delete(s.key); else ui.sites.add(s.key); render(); } }, s.key)));
+    }).catch((e) => om.append(h("span", { class: "tag ko" }, e.message)));
+    setTimeout(() => ui.carte.ctl.invalider(), 50);
+    const sel = [...ui.sites].filter((k) => sitesMap.has(k));
+    const aAjouter = sel.flatMap((k) => sitesMap.get(k).postes).filter((p) => v.elig.includes(p.cat) && !classes.has(p.id));
+    const panneau = sel.length ? [
+      h("div", { class: "row", style: "margin:8px 0" },
+        h("button", { class: "corail", disabled: !modifiable || !aAjouter.length, onclick: () => ajouter(aAjouter) }, `Ajouter les ${aAjouter.length} postes visés au classement`),
+        h("button", { onclick: () => { ui.sites.clear(); render(); } }, "Tout désélectionner")),
+      ...sel.map((k) => { const s = sitesMap.get(k); const ressort = S.postes.filter((p) => p.ca === s.ca && v.elig.includes(p.cat) && !classes.has(p.id));
+        return h("div", { class: "site" },
+          h("div", { class: "row", style: "justify-content:space-between" }, h("strong", {}, k, h("span", { class: "muted" }, ` · cour d'appel de ${s.ca}`)), h("button", { class: "small", onclick: () => { ui.sites.delete(k); render(); } }, "✕")),
+          s.postes.map((p) => h("div", { class: "poste" }, h("span", { class: "txt" }, p.fonction, " ", tagIdent(p)),
+            classes.has(p.id) ? h("span", { class: "tag ok" }, "classé n°" + (idsOk.indexOf(p.id) + 1))
+              : v.elig.includes(p.cat) ? h("button", { class: "small", disabled: !modifiable, onclick: () => ajouter([p]) }, "+ Classer") : h("span", { class: "tag" }, "hors postes visés"))),
+          h("button", { class: "small", disabled: !modifiable || !ressort.length, onclick: () => ajouter(ressort) }, `Ajouter tout le ressort de ${s.ca} (${ressort.length})`));
+      })] : h("p", { class: "muted" }, "Cliquez sur des villes de la carte pour les sélectionner, puis ajoutez leurs postes au classement.");
+    return h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, "Carte des juridictions"), bascule), filtres,
+      h("div", { class: "legende" }, h("span", { class: "pt", style: "background:#8d66d0" }), nomDe(A), h("span", { class: "pt", style: "background:#F2A8BC" }), nomDe(B), h("span", { class: "pt", style: "background:#F5926A" }), "les deux", h("span", { class: "pt", style: "background:#aab4c8" }), "aucun vœu", h("span", { class: "muted" }, " · taille = nombre de postes · contour foncé = sélectionné")),
+      ui.carte.el, om, panneau);
+  };
+  const colCat = f.mode === "carte" ? colCarte() : colListe;
   const deplacer = (i, j) => { if (j < 0 || j >= idsOk.length || i === j) return; const a = idsOk.slice(); const [x] = a.splice(i, 1); a.splice(j, 0, x); v.ids = a; saveVoeux(slot); render(); };
   const m = parId();
   let dragI = null;
@@ -245,10 +290,10 @@ function vueVoeux() {
     },
       h("span", { class: "grip" }, "⠿"),
       h("input", { type: "number", min: 1, max: idsOk.length, value: i + 1, disabled: !modifiable, style: "width:56px", onchange: (e) => deplacer(i, (parseInt(e.target.value) || i + 1) - 1) }),
-      h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, p.qte > 1 ? ` (×${p.qte})` : ""),
+      h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, p.qte > 1 && h("span", { class: "tag warn", title: "Postes identiques : le vœu reste valable tant qu'il en reste au moins un" }, "×" + p.qte + " identiques")),
       h("button", { class: "small", disabled: !modifiable, onclick: () => deplacer(i, i - 1) }, "▲"), h("button", { class: "small", disabled: !modifiable, onclick: () => deplacer(i, i + 1) }, "▼"),
       h("button", { class: "small", disabled: !modifiable, onclick: () => { v.ids = idsOk.filter((x) => x !== id); saveVoeux(slot); render(); } }, "✕")); })));
-  return h("div", {}, h("div", { class: "card" }, sel), elig, h("div", { class: "grid2" }, colCat, colRank), vueCouverture());
+  return h("div", {}, h("div", { class: "card" }, sel), elig, h("div", { class: f.mode === "carte" ? "grid2 large" : "grid2" }, colCat, colRank), vueCouverture());
 }
 
 /* Ressorts où les deux peuvent se retrouver, avec le meilleur couple de chacun */
@@ -265,71 +310,74 @@ function vueCouverture() {
 }
 
 /* ---------- 3. Appel en direct ---------- */
+const fold = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const CHIPS = [["", "Tous"], ["SPR", "Substituts"], ["JUGE", "Juges"], ["JE", "Enfants"], ["JI", "Instruction"], ["JAP", "JAP"], ["JCP", "Protection"], ["SUBPLACE", "Substituts placés"], ["JUGEPLACE", "Juges placés"]];
+
 function vueDirect() {
   if (!S.postes.length) return h("div", { class: "banner warn" }, "Chargez d'abord la liste des postes (onglet 1).");
-  const vA = idsValides(A), vB = idsValides(B), pris = S.live.pris;
-  const rA = rang(A), rB = rang(B), c = S.live.courant || 1, mode = S.live.mode;
-  const m = parId();
-  const parts = h("div", { class: "card row gap sticky-info" },
-    h("label", {}, h("strong", {}, "Rang actuellement appelé "), h("input", { type: "number", min: 1, id: "courant", value: c, onchange: (e) => saveLive({ courant: Math.max(1, parseInt(e.target.value) || 1) }) })),
-    h("button", { onclick: () => saveLive({ courant: c + 1 }) }, "Suivant ▶"), h("button", { onclick: () => saveLive({ courant: Math.max(1, c - 1) }) }, "◀"),
-    h("label", {}, "Meilleur couple selon ", h("select", { onchange: (e) => saveLive({ mode: e.target.value }) }, h("option", { value: "somme", selected: mode === "somme" }, "la somme des deux rangs"), h("option", { value: "pire", selected: mode === "pire" }, "le moins bon des deux rangs"))));
-  if (!rA || !rB) return h("div", {}, parts, h("div", { class: "banner warn" }, "Renseignez les deux rangs de classement ci-dessus pour obtenir les recommandations."), vueCoches(vA, vB, null));
-  const F = rA <= rB ? A : B, Sd = F === A ? B : A, rF = Math.min(rA, rB), rS = Math.max(rA, rB);
-  const couples = meilleursCouples(S.postes, vA, vB, pris, { mode, limite: 100000 });
-  const evals = couples.map((cp) => ({ cp, ev: evaluer(S.postes, vA, vB, pris, cp, { rA, rB, c }) }));
-  const top = evals[0];
-  const premierSur = evals.find((x) => x.ev.separeOK), ensembleSur = evals.find((x) => x.ev.jointOK);
-  const kJ = top ? top.ev.kJoint : 0;
-  const poste1 = (x) => (F === A ? x.cp.a : x.cp.b), poste2 = (x) => (F === A ? x.cp.b : x.cp.a);
-  const carte = (titre, x, extra, cls, vide) => x ? h("div", { class: "card " + (cls || "") }, h("h3", {}, titre),
-    h("p", {}, h("span", { class: "tag e" }, nomDe(F)), h("span", { class: "big" }, libPoste(poste1(x))), h("br"), h("span", { class: "tag c" }, nomDe(Sd)), h("span", { class: "big" }, libPoste(poste2(x))), h("br"), h("span", { class: "muted" }, `Cour d'appel de ${x.cp.ca} · rangs ${nomDe(A)} n°${x.cp.rA} / ${nomDe(B)} n°${x.cp.rB}`)), extra,
-    h("button", { class: "small", onclick: () => validerCouple(x.cp) }, "Marquer ce couple comme pris")) : h("div", { class: "card" }, h("h3", {}, titre), h("p", { class: "muted" }, vide || "Aucun couple possible."));
-  let etat;
-  if (c > rS) etat = h("div", { class: "banner ko" }, "Les deux rangs sont déjà passés.");
-  else if (c < rF) etat = h("div", { class: "banner warn" }, `Encore ${rF - c} personne(s) avant ${nomDe(F)} (n°${rF}). Cochez les postes pris au fur et à mesure.`);
-  else if (c === rF) etat = h("div", { class: "banner ok" }, `Tour de ${nomDe(F)} (n°${rF}) : choisir seul maintenant si le couple est garanti, sinon se révoquer pour être appelé avec ${nomDe(Sd)} (n°${rS}).`);
-  else if (c < rS) etat = h("div", { class: "banner warn" }, `${nomDe(F)} s'est révoqué(e) : vous serez appelés ensemble au n°${rS} (encore ${rS - c} personne(s)).`);
-  else etat = h("div", { class: "banner ok" }, `C'est à vous deux : choisissez le couple recommandé.`);
-  const lignes = evals.slice(0, 25);
-  return h("div", {}, parts, etat,
-    top ? h("div", { class: "grid2" },
-      carte(c >= rS ? "Votre meilleur couple maintenant" : "Meilleur couple (toutes situations)", top, h("p", {}, badge(top.ev.jointOK, "Garanti en attendant l'appel à deux"), badge(top.ev.separeOK, `Garanti si ${nomDe(F)} choisit seul`)), "best"),
-      h("div", {}, carte("Meilleur couple garanti si on se révoque / attend le n°" + rS, ensembleSur, ensembleSur && h("p", { class: "muted" }, `Quoi qu'il arrive entre-temps (${kJ} appel(s) intermédiaires au pire), il restera un poste de chacun dans cette cour d'appel.`), "", "Aucune cour d'appel n'offre encore cette garantie : trop d'appels intermédiaires. Le risque diminue au fil des appels ; en attendant, visez le meilleur couple et surveillez les colonnes « garanti »."),
-        c <= rF ? carte(`Meilleur couple garanti si ${nomDe(F)} choisit seul maintenant`, premierSur, null, "", "Aucun couple n'est garanti si " + nomDe(F) + " choisit seul : se révoquer reste plus prudent.") : null))
-      : h("div", { class: "banner ko" }, "Plus aucun couple possible dans une même cour d'appel avec les vœux actuels. Ajoutez des vœux ou relâchez les critères."),
-    h("div", { class: "card" }, h("h3", {}, "Meilleurs couples disponibles"), h("p", { class: "muted" }, "« Garanti » = quoi qu'il arrive entre-temps, chacun aura encore au moins un poste de ses vœux dans cette cour d'appel (pas forcément ce poste précis)."),
-      h("table", {}, h("tr", {}, ["#", "Cour d'appel", nomDe(F), nomDe(Sd), "Attendre l'appel à deux", `${nomDe(F)} seul maintenant`].map((t) => h("th", {}, t))),
-        lignes.map((x, i) => h("tr", { class: i === 0 ? "best" : "" }, h("td", {}, i + 1), h("td", { class: "ca" }, x.cp.ca), h("td", {}, h("span", { class: "tag e" }, "n°" + (F === A ? x.cp.rA : x.cp.rB)), libPoste(poste1(x))), h("td", {}, h("span", { class: "tag c" }, "n°" + (F === A ? x.cp.rB : x.cp.rA)), libPoste(poste2(x))), h("td", {}, badge(x.ev.jointOK)), h("td", {}, badge(x.ev.separeOK)))))),
-    vueCoches(vA, vB, { rA, rB, c }));
-}
-const badge = (ok, txt) => h("span", { class: "tag " + (ok ? "ok" : "ko") }, (ok ? "✔ " : "✖ ") + (txt || (ok ? "garanti" : "risqué")));
-function validerCouple(cp) {
-  const a = cp.a, b = cp.b;
-  const pr = { ...S.live.pris }; pr[a.id] = (pr[a.id] || 0) + 1; pr[b.id] = (pr[b.id] || 0) + 1;
-  S.live.pris = pr; run(adapter.pris(a.id, pr[a.id])); run(adapter.pris(b.id, pr[b.id])); render();
-}
+  const vA = idsValides(A), vB = idsValides(B), pris = S.live.pris, mode = S.live.mode;
+  const rA = rang(A), rB = rang(B);
+  const couples = meilleursCouples(S.postes, vA, vB, pris, { mode, limite: 15 });
+  const top = couples[0];
+  const rangVoeu = new Map(); vA.forEach((id, i) => rangVoeu.set(id, { ...(rangVoeu.get(id) || {}), a: i + 1 })); vB.forEach((id, i) => rangVoeu.set(id, { ...(rangVoeu.get(id) || {}), b: i + 1 }));
 
-function vueCoches(vA, vB) {
-  const m = new Map(); vA.forEach((id, i) => m.set(id, { a: i + 1 })); vB.forEach((id, i) => m.set(id, { ...(m.get(id) || {}), b: i + 1 }));
-  const liste = S.postes.filter((p) => ui.voirTous || m.has(p.id)).filter((p) => !ui.caSel || p.ca === ui.caSel).filter((p) => !ui.rech || (p.ca + " " + p.lieu + " " + p.fonction).toLowerCase().includes(ui.rech.toLowerCase()));
+  const prendre = (id) => setPris(id, (pris[id] || 0) + 1);
+  const annuler = (id) => setPris(id, Math.max(0, (pris[id] || 0) - 1));
+  const boutonsPris = (p) => [
+    h("button", { class: "pris", disabled: restant(p, pris) === 0, onclick: () => prendre(p.id) }, "Pris"),
+    h("button", { class: "small", disabled: !(pris[p.id] > 0), title: "Annuler un « pris »", onclick: () => annuler(p.id) }, "↩"),
+  ];
+  const dispo = (p) => { const r = restant(p, pris); return h("span", { class: "tag " + (r === 0 ? "ko" : r < p.qte ? "warn" : "ok") }, `${r}/${p.qte} dispo`); };
+
+  // Rappel du principe : le premier des deux se révoque, on choisit ensemble au rang du second.
+  let rappel = null;
+  if (rA && rB) {
+    const F = rA <= rB ? A : B, Sd = F === A ? B : A, rF = Math.min(rA, rB), rS = Math.max(rA, rB);
+    rappel = h("p", { class: "muted" }, `${nomDe(F)} (n°${rF}) se révoque : vous choisissez ensemble quand ${nomDe(Sd)} est appelé(e) (n°${rS}).`);
+  }
+  const bloc = (slot, p, r) => h("div", { class: "pbloc " + (slot === A ? "pa" : "pb") },
+    h("span", { class: "tag " + (slot === A ? "e" : "c") }, `${nomDe(slot)} · vœu n°${r}`),
+    h("div", { class: "big" }, libPoste(p)),
+    h("div", { class: "muted" }, `Cour d'appel de ${p.ca}`),
+    h("div", { class: "row", style: "margin-top:8px" }, dispo(p), boutonsPris(p)));
+  const haut = h("div", { class: "card hero" },
+    h("div", { class: "row", style: "justify-content:space-between" }, h("h2", {}, "Meilleur couple possible maintenant"),
+      h("label", { class: "muted" }, "Classer selon ", h("select", { onchange: (e) => saveLive({ mode: e.target.value }) }, h("option", { value: "somme", selected: mode === "somme" }, "la somme des deux rangs"), h("option", { value: "pire", selected: mode === "pire" }, "le moins bon des deux rangs")))),
+    top ? h("div", { class: "grid2" }, bloc(A, top.a, top.rA), bloc(B, top.b, top.rB)) : h("div", { class: "banner ko" }, "Plus aucun couple possible dans une même cour d'appel avec les vœux actuels."),
+    top && h("p", { class: "muted" }, "Un poste pris ne retire le couple que lorsque tous les postes identiques sont pris. ", "Cochez « Pris » ici ou dans la recherche ci-dessous."),
+    rappel);
+
+  // Recherche rapide
+  const mots = fold(ui.rech).split(/\s+/).filter(Boolean);
   const cas = [...new Set(S.postes.map((p) => p.ca))].sort((a, b) => a.localeCompare(b, "fr"));
-  const groupes = groupBy(liste.sort((a, b) => a.ca.localeCompare(b.ca, "fr") || a.lieu.localeCompare(b.lieu, "fr")), (p) => p.ca);
-  const pris = S.live.pris;
-  return h("div", { class: "card" }, h("h2", {}, "Postes pris : cochez au fil des appels"),
-    h("div", { class: "row" },
-      h("input", { id: "rech-live", placeholder: "Rechercher…", value: ui.rech, oninput: (e) => { ui.rech = e.target.value; render(); } }),
+  const res = S.postes.filter((p) => (!ui.cat || p.cat === ui.cat) && (!ui.caSel || p.ca === ui.caSel) && (!ui.voeuxSeuls || rangVoeu.has(p.id))
+    && mots.every((m) => fold(p.ca + " " + p.lieu + " " + p.fonction).includes(m)))
+    .sort((a, b) => a.ca.localeCompare(b.ca, "fr") || a.lieu.localeCompare(b.lieu, "fr") || a.fonction.localeCompare(b.fonction, "fr"));
+  const MAX = 60;
+  const ligne = (p) => { const t = rangVoeu.get(p.id) || {}; const r = restant(p, pris);
+    return h("div", { class: "poste" + (r === 0 ? " vide" : "") },
+      h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, " ",
+        t.a && h("span", { class: "tag e" }, `${nomDe(A)} n°${t.a}`), t.b && h("span", { class: "tag c" }, `${nomDe(B)} n°${t.b}`)),
+      dispo(p), boutonsPris(p)); };
+  const champ = h("input", { id: "rech-live", class: "grand", type: "search", placeholder: "Chercher un poste : « marseille juge », « lille », « enfants »…", value: ui.rech, autocomplete: "off",
+    oninput: (e) => { ui.rech = e.target.value; render(); },
+    onkeydown: (e) => { if (e.key === "Enter" && res.length === 1 && restant(res[0], pris) > 0) { prendre(res[0].id); } } });
+  const centre = h("div", { class: "card" }, h("h2", {}, "Postes pris : cherchez, cliquez « Pris »"), champ,
+    h("div", { class: "chips" }, CHIPS.map(([k, l]) => h("button", { class: "chip" + (ui.cat === k ? " on" : ""), onclick: () => { ui.cat = k; render(); } }, l))),
+    h("div", { class: "row", style: "margin:8px 0" },
       h("select", { onchange: (e) => { ui.caSel = e.target.value; render(); } }, h("option", { value: "" }, "Toutes les cours d'appel"), cas.map((c) => h("option", { value: c, selected: ui.caSel === c }, c))),
-      h("label", {}, h("input", { type: "checkbox", checked: ui.voirTous, onchange: (e) => { ui.voirTous = e.target.checked; render(); } }), " afficher aussi les postes que vous n'avez pas classés")),
-    [...groupes].map(([ca, l]) => {
-      const rest = l.reduce((s, p) => s + restant(p, pris), 0);
-      return h("details", { class: "ca-d", open: !!ui.caSel || !!ui.rech }, h("summary", {}, ca, h("span", { class: "muted" }, `  ·  ${rest} poste(s) restant(s)`)),
-        l.map((p) => { const r = restant(p, pris); const t = m.get(p.id) || {};
-          return h("div", { class: "poste" }, h("span", { class: "txt " + (r === 0 ? "taken" : "") }, h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, "  ", t.a && h("span", { class: "tag e" }, `${nomDe(A)} n°${t.a}`), t.b && h("span", { class: "tag c" }, `${nomDe(B)} n°${t.b}`)),
-            h("span", { class: "muted" }, `${r}/${p.qte} dispo`),
-            h("button", { class: "small", disabled: r === 0, onclick: () => setPris(p.id, (pris[p.id] || 0) + 1) }, "Pris"),
-            h("button", { class: "small", disabled: !(pris[p.id] > 0), onclick: () => setPris(p.id, Math.max(0, (pris[p.id] || 0) - 1)) }, "Annuler")); }));
-    }));
+      h("label", {}, h("input", { type: "checkbox", checked: ui.voeuxSeuls, onchange: (e) => { ui.voeuxSeuls = e.target.checked; render(); } }), " seulement mes vœux"),
+      h("span", { class: "muted" }, `${res.length} résultat(s)` + (res.length === 1 ? " · Entrée = Pris" : ""))),
+    h("div", { class: "resultats" }, res.slice(0, MAX).map(ligne), res.length > MAX && h("p", { class: "muted" }, `Affichage limité à ${MAX} : précisez la recherche.`), !res.length && h("p", { class: "muted" }, "Aucun poste ne correspond.")));
+
+  // Couples suivants (à droite)
+  const suite = h("div", { class: "card" }, h("h3", {}, "Couples suivants"),
+    couples.slice(1).length ? couples.slice(1).map((x, i) => h("div", { class: "suite" },
+      h("div", { class: "ca" }, `${i + 2}. ${x.ca}`),
+      h("div", {}, h("span", { class: "tag e" }, nomDe(A) + " n°" + x.rA), libPoste(x.a), " ", h("span", { class: "muted" }, `(${restant(x.a, pris)})`)),
+      h("div", {}, h("span", { class: "tag c" }, nomDe(B) + " n°" + x.rB), libPoste(x.b), " ", h("span", { class: "muted" }, `(${restant(x.b, pris)})`)))) : h("p", { class: "muted" }, "Pas d'autre couple."));
+
+  return h("div", {}, haut, h("div", { class: "live-grid" }, centre, suite));
 }
 
 /* ---------- Démarrage ---------- */

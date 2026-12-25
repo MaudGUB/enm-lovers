@@ -57,7 +57,8 @@ export function parseListe(texte) {
     if (t.startsWith("-")) {
       if (!ca) continue;
       const fonction = fixFonction(t.replace(/^-\s*/, ""));
-      const lieu = site ? site.replace(/^tribunal judiciaire (de la |de l'|du |des |de |d')?/i, "").replace(/^tribunal /i, "") : "Cour d'appel";
+      const ART = { "du ": "Le ", "de la ": "La ", "des ": "Les ", "de l'": "L'" };
+      const lieu = site ? site.replace(/^tribunal judiciaire (de la |de l'|du |des |de |d')?/i, (m, a) => ART[(a || "").toLowerCase()] || "").replace(/^tribunal /i, "") : "Cour d'appel";
       const lieuLib = site ? (lieu.charAt(0).toUpperCase() + lieu.slice(1)) : "Cour d'appel";
       const key = [ca, lieuLib, fonction].join("|");
       if (!map.has(key)) map.set(key, { ca, lieu: lieuLib, siege: !site, fonction, cat: categorie(fonction), qte: 0 });
