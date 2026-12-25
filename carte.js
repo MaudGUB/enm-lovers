@@ -1,6 +1,7 @@
 // Carte de France (Leaflet + fond CARTO/OpenStreetMap) : un marqueur par juridiction.
 const LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/";
-let L = null, geo = {};
+let L = null, geo = {}, communes = null;
+const plie = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const cacheGeo = (() => { try { return JSON.parse(localStorage.getItem("geo-cache") || "{}"); } catch { return {}; } })();
 const METRO = { latMin: 41, latMax: 51.5, lonMin: -5.6, lonMax: 9.9 };
 const estMetro = ([la, lo]) => la >= METRO.latMin && la <= METRO.latMax && lo >= METRO.lonMin && lo <= METRO.lonMax;
@@ -20,7 +21,12 @@ function charger() {
 async function coord(nom) {
   const direct = geo[nom] || geo["@" + nom] || cacheGeo[nom];
   if (direct) return direct;
-  try {
+  // Base embarquée de toutes les communes (chargée seulement si une ville manque) : aucun appel externe.
+  const k = plie(nom);
+  if (!communes) communes = await fetch("data/communes.json").then((r) => r.json()).then((l) => { const m = new Map(); for (const [n, la, lo, pop] of l) { const key = plie(n); const e = m.get(key); if (!e || pop > e[2]) m.set(key, [la, lo, pop]); } return m; }).catch(() => new Map());
+  const e = communes.get(k) || communes.get(plie(nom.replace(/^(le|la|les|l')\s*/i, "")));
+  if (e) { cacheGeo[nom] = [e[0], e[1]]; return cacheGeo[nom]; }
+  try { // dernier recours (nom inconnu de la base) : API publique des communes
     const r = await (await fetch(`https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(nom)}&fields=centre&boost=population&limit=1`)).json();
     if (r[0]) { cacheGeo[nom] = [r[0].centre.coordinates[1], r[0].centre.coordinates[0]]; localStorage.setItem("geo-cache", JSON.stringify(cacheGeo)); return cacheGeo[nom]; }
   } catch { /* hors ligne : le lieu n'apparaît pas sur la carte mais reste dans la liste */ }
