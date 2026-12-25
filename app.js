@@ -335,7 +335,9 @@ function vueCoches(vA, vB) {
 /* ---------- Démarrage ---------- */
 (async () => {
   try {
-    adapter = CONFIG.firebase ? await adapterFirebase(CONFIG.firebase, render) : adapterLocal();
+    // « ?local » dans l'adresse : mode entraînement, sans Firebase ni connexion (données seulement dans ce navigateur).
+    const forceLocal = new URLSearchParams(location.search).has("local");
+    adapter = CONFIG.firebase && !forceLocal ? await adapterFirebase(CONFIG.firebase, render) : adapterLocal();
   } catch (e) { console.error(e); $app.textContent = "Impossible de charger Firebase : " + e.message; return; }
   if (adapter.mode === "local") render();
 })();
