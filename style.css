@@ -97,3 +97,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--bleu);outl
 .leaflet-tile-pane{filter:grayscale(.8) brightness(1.08) contrast(.9)}
 .compteur{margin-top:10px}.compteur .tag{font-size:13px;padding:5px 12px}
 .card>.banner{margin:10px 0 0}
+.entete{justify-content:space-between;margin-bottom:14px}
+.entete h3{margin:0}
+.seg{padding:3px;gap:2px;background:#fff}
+.seg button{border-radius:999px;padding:6px 18px}

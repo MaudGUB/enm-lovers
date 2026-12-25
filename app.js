@@ -249,7 +249,7 @@ function vueVoeux() {
     h("select", { onchange: (e) => { f.cat = e.target.value; render(); } }, h("option", { value: "elig", selected: f.cat === "elig" }, "Postes visés"), h("option", { value: "tous", selected: f.cat === "tous" }, "Tous les postes"), Object.entries(CATEGORIES).map(([k, l]) => h("option", { value: k, selected: f.cat === k }, l))),
     h("label", {}, h("input", { type: "checkbox", checked: f.cache, onchange: (e) => { f.cache = e.target.checked; render(); } }), " masquer les déjà classés"));
   const tagIdent = (p) => p.qte > 1 && h("span", { class: "tag warn", title: "Postes identiques : le vœu reste valable tant qu'il en reste au moins un" }, "×" + p.qte + " identiques");
-  const colListe = h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, `Catalogue (${catalogue.reduce((t, x) => t + x.qte, 0)} postes)`), bascule), filtres,
+  const colListe = h("div", { class: "card" }, h("div", { class: "row entete" }, h("h3", {}, `Catalogue (${catalogue.reduce((t, x) => t + x.qte, 0)} postes)`), bascule), filtres,
     h("div", { class: "row", style: "margin:8px 0" }, h("button", { class: "corail", disabled: !modifiable || !catalogue.length, onclick: () => ajouter(catalogue) }, `Ajouter les ${catalogue.reduce((t, x) => t + x.qte, 0)} postes au classement` + (catalogue.reduce((t, x) => t + x.qte, 0) !== catalogue.length ? ` (${catalogue.length} lignes)` : ""))),
     h("ul", { class: "list" }, catalogue.map((p) => h("li", {}, h("button", { class: "small", disabled: !modifiable || classes.has(p.id), onclick: () => ajouter([p]) }, "+"), h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, tagIdent(p))))));
 
@@ -286,7 +286,7 @@ function vueVoeux() {
               : v.elig.includes(p.cat) ? h("button", { class: "small", disabled: !modifiable, onclick: () => ajouter([p]) }, "+ Classer") : h("span", { class: "tag" }, "hors postes visés"))),
           h("button", { class: "small", disabled: !modifiable || !ressort.length, onclick: () => ajouter(ressort) }, `Ajouter tout le ressort de ${s.ca} (${ressort.reduce((t, x) => t + x.qte, 0)})`));
       })] : h("p", { class: "muted" }, "Cliquez sur des villes de la carte pour les sélectionner, puis ajoutez leurs postes au classement.");
-    return h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, "Carte des juridictions"), bascule), filtres,
+    return h("div", { class: "card" }, h("div", { class: "row entete" }, h("h3", {}, "Carte des juridictions"), bascule), filtres,
       h("div", { class: "legende" }, h("span", { class: "pt", style: "background:#8d66d0" }), nomDe(A), h("span", { class: "pt", style: "background:#F2A8BC" }), nomDe(B), h("span", { class: "pt", style: "background:#F5926A" }), "les deux", h("span", { class: "pt", style: "background:#aab4c8" }), "aucun vœu", h("span", { class: "muted" }, " · taille = nombre de postes · contour foncé = sélectionné")),
       ui.carte.el, om, panneau);
   };
