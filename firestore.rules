@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Seules les deux personnes du couple (comptes créés à la main dans la console Firebase) lisent et écrivent.
+    function couple() {
+      return request.auth != null
+        && request.auth.token.email in ['emilien@couple-postes.app', 'chiara@couple-postes.app'];
+    }
+    match /couple/{doc} {
+      allow read, write: if couple();
+    }
+    match /{other=**} { allow read, write: if false; }
+  }
+}
