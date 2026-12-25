@@ -131,10 +131,29 @@ function vueConnexion() {
   return h("form", { class: "login card", onsubmit: go }, h("h2", {}, "Postes ENM · à deux"), h("p", { class: "muted" }, "Connexion avec l'identifiant et le mot de passe qui vous ont été remis."), id, mdp, h("button", { class: "primary", type: "submit" }, "Se connecter"), err);
 }
 
+/* Compteur de profondeur : en unités de postes (un poste ×3 compte 3), pas en postes « uniques ».
+   Quand le couple est appelé au rang R, R-1 postes sont déjà partis : chacun doit en avoir classé au moins R. */
+function compteur(slot) {
+  const m = parId();
+  const unites = idsValides(slot).reduce((t, id) => t + m.get(id).qte, 0);
+  const visees = S.postes.filter((p) => S.voeux[slot].elig.includes(p.cat)).reduce((t, p) => t + p.qte, 0);
+  const rangs = [rang(A), rang(B)].filter(Boolean);
+  const requis = rangs.length ? Math.max(...rangs) : null;
+  const etat = requis == null ? "" : unites < requis ? "ko" : unites < visees ? "warn" : "ok";
+  const msg = requis == null ? "Saisissez les rangs de classement pour voir s'il y a assez de postes classés."
+    : unites < requis ? `Il manque ${requis - unites} poste(s) : au rang ${requis}, ${requis - 1} postes seront déjà pris.`
+    : unites < visees ? `Assez pour le rang ${requis}. Il reste ${visees - unites} poste(s) visé(s) non classé(s) : classez-les tous par sécurité.`
+    : "Tous les postes visés sont classés.";
+  return h("span", { class: "tag " + etat, title: msg + " (compté en unités : un poste ×3 compte 3)" }, `${nomDe(slot)} : ${unites} classés / ${visees} visés` + (requis ? ` · minimum ${requis}` : ""), etat === "ko" ? " ⚠" : etat === "ok" ? " ✓" : "");
+}
+
 function barreRangs() {
   const champ = (slot) => h("label", {}, `${nomDe(slot)} · rang de classement `, h("input", { type: "number", min: 1, id: "rang-" + slot, value: rang(slot) || "", onchange: (e) => saveLive({ rangs: { [slot]: parseInt(e.target.value) || null } }) }));
-  return h("div", { class: "card row gap" }, h("strong", {}, "Classement de sortie"), champ(A), champ(B),
-    h("span", { class: "muted" }, "Le rang est celui de l'appel des postes (1 = premier appelé)."));
+  const manque = S.postes.length && [A, B].some((s) => { const r = Math.max(...[rang(A), rang(B)].filter(Boolean), 0); return r && idsValides(s).reduce((t, id) => t + parId().get(id).qte, 0) < r; });
+  return h("div", { class: "card" }, h("div", { class: "row gap" }, h("strong", {}, "Classement de sortie"), champ(A), champ(B),
+    h("span", { class: "muted" }, "Le rang est celui de l'appel des postes (1 = premier appelé).")),
+    S.postes.length > 0 && h("div", { class: "row gap compteur" }, h("strong", {}, "Postes classés"), compteur(A), compteur(B)),
+    manque && h("div", { class: "banner warn" }, "Il faut classer au moins autant de postes (en unités) que le rang du couple, sinon il peut ne plus rester de choix le moment venu."));
 }
 
 /* ---------- 1. Liste ---------- */
