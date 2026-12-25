@@ -182,7 +182,17 @@ function vueListe() {
       ? h("div", { class: "banner ok" }, `Cohérent avec le total annoncé par le document (${imp.annonce} postes).`)
       : h("div", { class: "banner ko" }, `Le document annonce ${imp.annonce} postes mais ${totalPostes(imp.postes)} ont été lus : vérifiez avant de continuer.`)),
     h("details", {}, h("summary", {}, "Détail par cour d'appel"), h("table", {}, [...groupBy(imp.postes, (p) => p.ca)].map(([ca, l]) => h("tr", {}, h("td", { class: "ca" }, ca), h("td", {}, l.reduce((s, p) => s + p.qte, 0) + " postes"))))),
-    h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "primary", onclick: () => utiliserListe(imp.postes) }, "Utiliser cette liste")),
+    S.postes.length > 0 && (() => {
+      const nouv = new Set(imp.postes.map((x) => x.id)), anc = new Map(S.postes.map((x) => [x.id, x]));
+      const ajoutes = imp.postes.filter((x) => !anc.has(x.id)).reduce((t, x) => t + x.qte, 0);
+      const retires = S.postes.filter((x) => !nouv.has(x.id)).reduce((t, x) => t + x.qte, 0);
+      const prisN = Object.values(S.live.pris || {}).reduce((t, n) => t + n, 0);
+      return h("div", { class: "banner warn" }, h("strong", {}, `Une liste est déjà chargée (${totalPostes(S.postes)} postes). `), "La nouvelle la remplacerait : ",
+        `${ajoutes} poste(s) nouveau(x), ${retires} poste(s) absent(s) de la nouvelle liste. `,
+        P.map((q) => { const ids = idsValides(q.id); const perdus = ids.filter((id) => !nouv.has(id)).length; return `${q.nom} : ${ids.length - perdus} vœu(x) conservé(s)` + (perdus ? `, ${perdus} perdu(s)` : "") + ". "; }),
+        prisN ? `Les ${prisN} poste(s) marqués « pris » seront remis à zéro.` : "");
+    })(),
+    h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "primary", onclick: () => { if (S.postes.length && !confirm(`Remplacer la liste actuelle (${totalPostes(S.postes)} postes) par la nouvelle (${totalPostes(imp.postes)} postes) ?`)) return; utiliserListe(imp.postes); } }, S.postes.length ? "Remplacer la liste actuelle" : "Utiliser cette liste"), h("button", { onclick: () => { ui.import = null; render(); } }, "Annuler")),
   );
   return h("div", {},
     h("div", { class: "card" }, h("h2", {}, "Liste des postes offerts"), info,
