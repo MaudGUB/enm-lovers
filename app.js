@@ -250,7 +250,7 @@ function vueVoeux() {
     h("label", {}, h("input", { type: "checkbox", checked: f.cache, onchange: (e) => { f.cache = e.target.checked; render(); } }), " masquer les déjà classés"));
   const tagIdent = (p) => p.qte > 1 && h("span", { class: "tag warn", title: "Postes identiques : le vœu reste valable tant qu'il en reste au moins un" }, "×" + p.qte + " identiques");
   const colListe = h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, `Catalogue (${catalogue.reduce((t, x) => t + x.qte, 0)} postes)`), bascule), filtres,
-    h("div", { class: "row", style: "margin:8px 0" }, h("button", { class: "corail", disabled: !modifiable || !catalogue.length, onclick: () => ajouter(catalogue) }, `Ajouter les ${catalogue.length} résultats au classement`)),
+    h("div", { class: "row", style: "margin:8px 0" }, h("button", { class: "corail", disabled: !modifiable || !catalogue.length, onclick: () => ajouter(catalogue) }, `Ajouter les ${catalogue.reduce((t, x) => t + x.qte, 0)} postes au classement` + (catalogue.reduce((t, x) => t + x.qte, 0) !== catalogue.length ? ` (${catalogue.length} lignes)` : ""))),
     h("ul", { class: "list" }, catalogue.map((p) => h("li", {}, h("button", { class: "small", disabled: !modifiable || classes.has(p.id), onclick: () => ajouter([p]) }, "+"), h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, tagIdent(p))))));
 
   // ----- Mode carte : on clique des villes, on ajoute leurs postes au classement -----
@@ -276,7 +276,7 @@ function vueVoeux() {
     const aAjouter = sel.flatMap((k) => sitesMap.get(k).postes).filter((p) => v.elig.includes(p.cat) && !classes.has(p.id));
     const panneau = sel.length ? [
       h("div", { class: "row", style: "margin:8px 0" },
-        h("button", { class: "corail", disabled: !modifiable || !aAjouter.length, onclick: () => ajouter(aAjouter) }, `Ajouter les ${aAjouter.length} postes visés au classement`),
+        h("button", { class: "corail", disabled: !modifiable || !aAjouter.length, onclick: () => ajouter(aAjouter) }, `Ajouter les ${aAjouter.reduce((t, x) => t + x.qte, 0)} postes visés au classement`),
         h("button", { onclick: () => { ui.sites.clear(); render(); } }, "Tout désélectionner")),
       ...sel.map((k) => { const s = sitesMap.get(k); const ressort = S.postes.filter((p) => p.ca === s.ca && v.elig.includes(p.cat) && !classes.has(p.id));
         return h("div", { class: "site" },
@@ -284,7 +284,7 @@ function vueVoeux() {
           s.postes.map((p) => h("div", { class: "poste" }, h("span", { class: "txt" }, p.fonction, " ", tagIdent(p)),
             classes.has(p.id) ? h("span", { class: "tag ok" }, "classé n°" + (idsOk.indexOf(p.id) + 1))
               : v.elig.includes(p.cat) ? h("button", { class: "small", disabled: !modifiable, onclick: () => ajouter([p]) }, "+ Classer") : h("span", { class: "tag" }, "hors postes visés"))),
-          h("button", { class: "small", disabled: !modifiable || !ressort.length, onclick: () => ajouter(ressort) }, `Ajouter tout le ressort de ${s.ca} (${ressort.length})`));
+          h("button", { class: "small", disabled: !modifiable || !ressort.length, onclick: () => ajouter(ressort) }, `Ajouter tout le ressort de ${s.ca} (${ressort.reduce((t, x) => t + x.qte, 0)})`));
       })] : h("p", { class: "muted" }, "Cliquez sur des villes de la carte pour les sélectionner, puis ajoutez leurs postes au classement.");
     return h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, "Carte des juridictions"), bascule), filtres,
       h("div", { class: "legende" }, h("span", { class: "pt", style: "background:#8d66d0" }), nomDe(A), h("span", { class: "pt", style: "background:#F2A8BC" }), nomDe(B), h("span", { class: "pt", style: "background:#F5926A" }), "les deux", h("span", { class: "pt", style: "background:#aab4c8" }), "aucun vœu", h("span", { class: "muted" }, " · taille = nombre de postes · contour foncé = sélectionné")),
@@ -386,7 +386,7 @@ function vueDirect() {
     h("div", { class: "row", style: "margin:8px 0" },
       h("select", { onchange: (e) => { ui.caSel = e.target.value; render(); } }, h("option", { value: "" }, "Toutes les cours d'appel"), cas.map((c) => h("option", { value: c, selected: ui.caSel === c }, c))),
       h("label", {}, h("input", { type: "checkbox", checked: ui.voeuxSeuls, onchange: (e) => { ui.voeuxSeuls = e.target.checked; render(); } }), " seulement mes vœux"),
-      h("span", { class: "muted" }, `${res.length} résultat(s)` + (res.length === 1 ? " · Entrée = Pris" : ""))),
+      h("span", { class: "muted" }, `${res.length} ligne(s) · ${res.reduce((t, x) => t + x.qte, 0)} postes` + (res.length === 1 ? " · Entrée = Pris" : ""))),
     h("div", { class: "resultats" }, res.slice(0, MAX).map(ligne), res.length > MAX && h("p", { class: "muted" }, `Affichage limité à ${MAX} : précisez la recherche.`), !res.length && h("p", { class: "muted" }, "Aucun poste ne correspond.")));
 
   // Couples suivants (à droite)
