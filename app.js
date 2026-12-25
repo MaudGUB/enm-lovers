@@ -249,7 +249,7 @@ function vueVoeux() {
     h("select", { onchange: (e) => { f.cat = e.target.value; render(); } }, h("option", { value: "elig", selected: f.cat === "elig" }, "Postes visés"), h("option", { value: "tous", selected: f.cat === "tous" }, "Tous les postes"), Object.entries(CATEGORIES).map(([k, l]) => h("option", { value: k, selected: f.cat === k }, l))),
     h("label", {}, h("input", { type: "checkbox", checked: f.cache, onchange: (e) => { f.cache = e.target.checked; render(); } }), " masquer les déjà classés"));
   const tagIdent = (p) => p.qte > 1 && h("span", { class: "tag warn", title: "Postes identiques : le vœu reste valable tant qu'il en reste au moins un" }, "×" + p.qte + " identiques");
-  const colListe = h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, `Catalogue (${catalogue.length})`), bascule), filtres,
+  const colListe = h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h3", {}, `Catalogue (${catalogue.reduce((t, x) => t + x.qte, 0)} postes)`), bascule), filtres,
     h("div", { class: "row", style: "margin:8px 0" }, h("button", { class: "corail", disabled: !modifiable || !catalogue.length, onclick: () => ajouter(catalogue) }, `Ajouter les ${catalogue.length} résultats au classement`)),
     h("ul", { class: "list" }, catalogue.map((p) => h("li", {}, h("button", { class: "small", disabled: !modifiable || classes.has(p.id), onclick: () => ajouter([p]) }, "+"), h("span", { class: "txt" }, h("span", { class: "ca" }, p.ca), " · ", h("span", { class: "lieu" }, p.siege ? "Cour d'appel" : p.lieu), " · ", p.fonction, tagIdent(p))))));
 
@@ -262,7 +262,7 @@ function vueVoeux() {
     const sites = [...sitesMap.values()].map((s) => {
       const a = s.postes.some((p) => sA.has(p.id)), b = s.postes.some((p) => sB.has(p.id)), sel = ui.sites.has(s.key);
       const total = s.postes.reduce((t, p) => t + p.qte, 0);
-      return { key: s.key, label: `${s.key} · ${total} poste(s)`, style: { radius: 5 + Math.min(11, 2 * Math.sqrt(total)), color: sel ? "#002060" : "#ffffff", weight: sel ? 4 : 1.5, fillColor: a && b ? "#F5926A" : a ? "#8d66d0" : b ? "#F2A8BC" : "#aab4c8", fillOpacity: actifs.has(s.key) ? 0.9 : 0.18 } };
+      return { key: s.key, label: `${s.key} · ${total} poste(s)`, style: { radius: 5 + Math.min(11, 2 * Math.sqrt(total)), color: sel ? "#002060" : actifs.has(s.key) ? "#ffffff" : "#6b7a99", weight: sel ? 4 : actifs.has(s.key) ? 1.5 : 1.2, opacity: 1, fillColor: a && b ? "#F5926A" : a ? "#8d66d0" : b ? "#F2A8BC" : "#aab4c8", fillOpacity: actifs.has(s.key) ? 0.95 : 0.55 } };
     });
     if (!ui.carte) { const el = h("div", { class: "carte" }); ui.carte = { el, ctl: creerCarte(el, (key) => { if (ui.sites.has(key)) ui.sites.delete(key); else ui.sites.add(key); render(); }) }; }
     const cadrer = ui.cadre !== f.ca ? (f.ca ? sites.filter((s) => sitesMap.get(s.key).ca === f.ca).map((s) => s.key) : "metropole") : null;
@@ -294,7 +294,7 @@ function vueVoeux() {
   const deplacer = (i, j) => { if (j < 0 || j >= idsOk.length || i === j) return; const a = idsOk.slice(); const [x] = a.splice(i, 1); a.splice(j, 0, x); v.ids = a; saveVoeux(slot); render(); };
   const m = parId();
   let dragI = null;
-  const colRank = h("div", { class: "card" }, h("h3", {}, `Classement de ${nomDe(slot)} (${idsOk.length})`),
+  const colRank = h("div", { class: "card" }, h("h3", {}, `Classement de ${nomDe(slot)} (${idsOk.reduce((t, id) => t + m.get(id).qte, 0)} postes`, idsOk.length !== idsOk.reduce((t, id) => t + m.get(id).qte, 0) && h("span", { class: "muted", style: "font-weight:500" }, ` · ${idsOk.length} lignes`), ")"),
     h("div", { class: "row" },
       h("button", { disabled: !modifiable || !idsOk.length, onclick: () => { const ordre = []; for (const id of idsOk) { const ca = m.get(id).ca; if (!ordre.includes(ca)) ordre.push(ca); } v.ids = ordre.flatMap((ca) => idsOk.filter((id) => m.get(id).ca === ca)); saveVoeux(slot); render(); } }, "Regrouper par cour d'appel"),
       h("button", { disabled: !modifiable || !idsOk.length, onclick: () => { if (confirm("Vider tout le classement ?")) { v.ids = []; saveVoeux(slot); render(); } } }, "Vider")),

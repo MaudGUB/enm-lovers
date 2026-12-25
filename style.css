@@ -94,6 +94,6 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--bleu);outl
 .tag{font-weight:800}
 .list li:hover,.poste:hover{background:var(--bleu-t)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.leaflet-tile-pane{filter:grayscale(.65) brightness(1.05)}
+.leaflet-tile-pane{filter:grayscale(.8) brightness(1.08) contrast(.9)}
 .compteur{margin-top:10px}.compteur .tag{font-size:13px;padding:5px 12px}
 .card>.banner{margin:10px 0 0}
