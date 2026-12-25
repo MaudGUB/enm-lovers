@@ -101,3 +101,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--bleu);outl
 .entete h3{margin:0}
 .seg{padding:3px;gap:2px;background:#fff}
 .seg button{border-radius:999px;padding:6px 18px}
+.tt-box{border:2px solid var(--ink);border-radius:12px;padding:8px 10px;box-shadow:0 4px 12px rgba(0,32,96,.18)}
+.tt{font:13px Inter,sans-serif;color:var(--ink);min-width:200px}
+.tt-l{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0;white-space:normal;max-width:340px}
+.tt .tag{font-size:11px;padding:1px 7px}

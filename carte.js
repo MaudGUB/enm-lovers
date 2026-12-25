@@ -45,7 +45,7 @@ export function creerCarte(el, onClick) {
       vus.add(s.key);
       let m = ctl.marqueurs.get(s.key);
       if (!m) { m = L.circleMarker(c, { ...s.style }).addTo(ctl.map).on("click", () => onClick(s.key)); ctl.marqueurs.set(s.key, m); }
-      m.setStyle(s.style); m.unbindTooltip(); m.bindTooltip(s.label, { direction: "top" });
+      m.setStyle(s.style); m.unbindTooltip(); m.bindTooltip(s.label, { direction: "top", className: "tt-box" });
       if (s.style.fillOpacity > 0.5) m.bringToFront();
     }
     for (const [k, m] of ctl.marqueurs) if (!vus.has(k)) { m.remove(); ctl.marqueurs.delete(k); }

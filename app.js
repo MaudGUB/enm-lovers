@@ -262,7 +262,9 @@ function vueVoeux() {
     const sites = [...sitesMap.values()].map((s) => {
       const a = s.postes.some((p) => sA.has(p.id)), b = s.postes.some((p) => sB.has(p.id)), sel = ui.sites.has(s.key);
       const total = s.postes.reduce((t, p) => t + p.qte, 0);
-      return { key: s.key, label: `${s.key} · ${total} poste(s)`, style: { radius: 5 + Math.min(11, 2 * Math.sqrt(total)), color: sel ? "#002060" : actifs.has(s.key) ? "#ffffff" : "#6b7a99", weight: sel ? 4 : actifs.has(s.key) ? 1.5 : 1.2, opacity: 1, fillColor: a && b ? "#F5926A" : a ? "#8d66d0" : b ? "#F2A8BC" : "#aab4c8", fillOpacity: actifs.has(s.key) ? 0.95 : 0.55 } };
+      return { key: s.key, label: (() => { const rA = idsValides(A), rB = idsValides(B); const MAX = 14;
+        const ligne = (q) => { const i = rA.indexOf(q.id), j = rB.indexOf(q.id); return h("div", { class: "tt-l" }, h("span", {}, q.fonction, q.qte > 1 ? ` ×${q.qte}` : ""), i >= 0 && h("span", { class: "tag e" }, nomDe(A)[0] + " n°" + (i + 1)), j >= 0 && h("span", { class: "tag c" }, nomDe(B)[0] + " n°" + (j + 1))); };
+        return h("div", { class: "tt" }, h("strong", {}, s.key, h("span", { class: "muted" }, ` · ${total} poste${total > 1 ? "s" : ""}`)), ...s.postes.slice(0, MAX).map(ligne), s.postes.length > MAX && h("div", { class: "muted" }, `… et ${s.postes.length - MAX} autres lignes (cliquez pour tout voir)`)); })(), style: { radius: 5 + Math.min(11, 2 * Math.sqrt(total)), color: sel ? "#002060" : actifs.has(s.key) ? "#ffffff" : "#6b7a99", weight: sel ? 4 : actifs.has(s.key) ? 1.5 : 1.2, opacity: 1, fillColor: a && b ? "#F5926A" : a ? "#8d66d0" : b ? "#F2A8BC" : "#aab4c8", fillOpacity: actifs.has(s.key) ? 0.95 : 0.55 } };
     });
     if (!ui.carte) { const el = h("div", { class: "carte" }); ui.carte = { el, ctl: creerCarte(el, (key) => { if (ui.sites.has(key)) ui.sites.delete(key); else ui.sites.add(key); render(); }) }; }
     const cadrer = ui.cadre !== f.ca ? (f.ca ? sites.filter((s) => sitesMap.get(s.key).ca === f.ca).map((s) => s.key) : "metropole") : null;
